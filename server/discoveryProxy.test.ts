@@ -76,6 +76,8 @@ describe('request validation', () => {
     ['limit not a number', '/api/search?provider=youtube&q=a&limit=abc'],
     ['trending for vimeo', '/api/featured?provider=vimeo'],
     ['unknown route', '/api/other?provider=youtube'],
+    ['invalid metadata ID', '/api/metadata?provider=youtube&id=../../evil&kind=video'],
+    ['invalid Twitch metadata kind', '/api/metadata?provider=twitch&id=somechannel&kind=video'],
   ])('rejects %s', async (_label, path) => {
     const fetchImpl = vi.fn()
     const r = await call(build(fetchImpl), path)
@@ -86,6 +88,40 @@ describe('request validation', () => {
 })
 
 describe('provider results', () => {
+  it('resolves YouTube titles through the official oEmbed endpoint', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      expect(url).toContain('https://www.youtube.com/oembed?')
+      expect(url).toContain('v%3DdQw4w9WgXcQ')
+      return jsonResponse({ title: '  A video title  ', thumbnail_url: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' })
+    })
+    const r = await call(build(fetchImpl), '/api/metadata?provider=youtube&id=dQw4w9WgXcQ&kind=video')
+    expect(r.status).toBe(200)
+    expect(r.json()).toEqual({
+      title: 'A video title',
+      thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+    })
+    expect(r.body).not.toContain('SECRET-YT-KEY')
+  })
+
+  it('drops insecure provider thumbnails from metadata', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ title: 'A video title', thumbnail_url: 'http://example.test/unsafe.jpg' }))
+    const r = await call(build(fetchImpl), '/api/metadata?provider=youtube&id=dQw4w9WgXcQ&kind=video')
+    expect(r.json()).toEqual({ title: 'A video title', thumbnailUrl: null })
+  })
+
+  it('resolves Twitch stream titles through its authenticated API', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes('id.twitch.tv')) return jsonResponse({ access_token: 'app-token', expires_in: 3600 })
+      return jsonResponse({ data: [{ title: 'Live channel title', thumbnail_url: 'https://static-cdn.jtvnw.net/{width}x{height}.jpg' }] })
+    })
+    const r = await call(build(fetchImpl), '/api/metadata?provider=twitch&id=somechannel&kind=live')
+    expect(r.status).toBe(200)
+    expect(r.json()).toEqual({
+      title: 'Live channel title',
+      thumbnailUrl: 'https://static-cdn.jtvnw.net/640x360.jpg',
+    })
+  })
+
   it('builds canonical YouTube URLs from validated IDs and never returns the API key', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({
       items: [

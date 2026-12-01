@@ -63,7 +63,7 @@ export function Sidebar({ open, onClose }: Props) {
             <p>Bring supported links together with a simpler viewing experience.</p>
           </div>
           <nav className="nav-group" aria-label="App">{bottomLinks.map(renderLink)}</nav>
-          <div className="sidebar-foot">STREAMFREE <span>·</span> PHASE 07</div>
+          <div className="sidebar-foot">STREAMFREE</div>
         </div>
       </aside>
     </>

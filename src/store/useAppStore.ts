@@ -10,6 +10,7 @@ interface AppState {
   favorites: SavedMedia[]
   theme: 'dark' | 'light'
   addToHistory: (item: SavedMedia) => void
+  updateHistoryMetadata: (canonicalUrl: string, metadata: Pick<SavedMedia, 'title'> & { thumbnailUrl?: string }) => void
   toggleFavorite: (item: SavedMedia) => void
   removeHistoryItem: (canonicalUrl: string) => void
   clearHistory: () => void
@@ -28,6 +29,11 @@ export const useAppStore = create<AppState>()(
       theme: 'dark',
       addToHistory: (item) => set((state) => ({
         history: [item, ...state.history.filter((entry) => entry.canonicalUrl !== item.canonicalUrl)].slice(0, LIMITS.history),
+      })),
+      updateHistoryMetadata: (canonicalUrl, metadata) => set((state) => ({
+        history: state.history.map((entry) => entry.canonicalUrl === canonicalUrl
+          ? { ...entry, ...metadata }
+          : entry),
       })),
       toggleFavorite: (item) => {
         const exists = get().favorites.some((entry) => entry.canonicalUrl === item.canonicalUrl)

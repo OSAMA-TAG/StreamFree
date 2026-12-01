@@ -2,22 +2,27 @@ import { useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { ArrowLeft, ExternalLink, Heart, Info, MonitorPlay, RadioTower } from 'lucide-react'
 import { parseMediaUrl } from '../lib/parseMediaUrl'
+import { parseDirectMediaUrl } from '../lib/parseDirectMediaUrl'
 import { useAppStore } from '../store/useAppStore'
 import { usePersonalStore } from '../personal/usePersonalStore'
 import { recordOpenedMedia, watchPath } from '../personal/recordOpened'
 import { ProviderPlayer } from '../components/ProviderPlayer'
 import { PersonalActions, toSavedMedia } from '../components/PersonalActions'
 import { QueuePanel } from '../components/QueuePanel'
+import { DirectMediaWatch } from '../components/DirectMediaWatch'
 
 export function WatchPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const raw = params.get('url') ?? ''
   const media = useMemo(() => parseMediaUrl(raw), [raw])
+  const directFile = useMemo(() => parseDirectMediaUrl(raw), [raw])
   const favorites = useAppStore((state) => state.favorites)
   const toggleFavorite = useAppStore((state) => state.toggleFavorite)
   const favorite = media ? favorites.some((item) => item.canonicalUrl === media.canonicalUrl) : false
   const theater = usePersonalStore((state) => state.preferences.theaterMode)
+
+  if (directFile) return <DirectMediaWatch file={directFile} />
 
   // Record the link in history when it is opened, and only if history recording is enabled.
   useEffect(() => {
@@ -32,7 +37,7 @@ export function WatchPage() {
         <div className="empty-state page-empty">
           <div className="empty-icon"><MonitorPlay size={24} /></div>
           <h2>No supported link found</h2>
-          <p>Go back and paste a valid public link from a supported provider.</p>
+          <p>Go back and paste a supported provider link or a direct HTTPS MP4/MP3 file URL.</p>
           <Link className="primary-link" to="/">Back to home</Link>
         </div>
       </div>

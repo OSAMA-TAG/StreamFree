@@ -44,6 +44,12 @@ describe('sanitizeMedia', () => {
     expect(sanitizeMedia({ originalUrl: YT, title: 'x'.repeat(500) })!.title).toHaveLength(200)
     expect(sanitizeMedia({ originalUrl: YT })!.title).toBe('YouTube video')
   })
+
+  it('keeps only https video thumbnails in saved media', () => {
+    expect(sanitizeMedia({ originalUrl: YT, thumbnailUrl: 'https://i.ytimg.com/video.jpg' })?.thumbnailUrl)
+      .toBe('https://i.ytimg.com/video.jpg')
+    expect(sanitizeMedia({ originalUrl: YT, thumbnailUrl: 'javascript:alert(1)' })?.thumbnailUrl).toBeUndefined()
+  })
 })
 
 describe('sanitizeMediaList', () => {

@@ -3,9 +3,9 @@
 StreamFree is two deployable parts:
 
 1. **The web app**: a static site (`dist/` from `npm run build`), served over HTTPS.
-2. **The search proxy** (`server/discoveryProxy.mjs`): a small Node service that holds provider credentials. Only needed if you want search.
+2. **The search and metadata proxy** (`server/discoveryProxy.mjs`): a small Node service that holds provider credentials. Needed for search and actual video titles; Twitch metadata also requires Twitch credentials.
 
-The app works without the proxy. Search shows a setup message instead.
+The app works without the proxy. Search is disabled and saved items keep their provider/type fallback titles.
 
 ## Before you deploy
 

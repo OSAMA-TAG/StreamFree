@@ -34,6 +34,12 @@ A recognized URL only means its structure matches a supported public link format
 
 StreamFree does not extract, proxy, download, strip ads from, or bypass restrictions on third-party streams. Phase 3 will use official embeds/APIs and respect provider requirements, content permissions and embedding eligibility.
 
+### Direct media downloads
+- Pasted direct HTTPS `.mp4` and `.mp3` file URLs open in the native browser player.
+- A download is offered only for those direct file URLs after the user confirms they have permission. The original file is saved unchanged; there is no format conversion or selectable quality.
+- Embedded platform videos and live streams never show a download option. StreamFree does not extract their media streams.
+- Downloads are fetched by the browser from the URL the user pasted. The file host must allow cross-origin access (CORS); files over 250 MB are rejected.
+
 ## Phase 3 — Official player integrations
 Playback uses each provider's official embed or SDK. Scripts are loaded from first-party URLs only; no API keys are required or shipped.
 
@@ -64,13 +70,13 @@ Only the controls a provider supports are shown. There is no fake volume slider 
 - Live channels that are offline are detected from Twitch's offline event only after the embed loads.
 - Dailymotion does not document all error codes, so unrecognised codes show a generic message.
 - A recognized URL is not proof of availability; the official player is the source of truth.
-- Video titles are not fetched. Titles come from the provider label until a provider API is added through a trusted backend.
+- Video titles and provider thumbnails are fetched through the configured metadata proxy and saved with watch history. If lookup is unavailable, the provider/type fallback title remains.
 
 ## Deployment
 `npm run build` produces a static `dist/` folder. Serve it over HTTPS. For Twitch, the deployed hostname must match the page host the embed is served from. No environment variables are required for Phase 3.
 
 ## Phase 4 — User experience & personalization
-StreamFree has no accounts, no sign-in and no cloud sync. Everything personal is stored in this browser and never sent to a StreamFree server.
+StreamFree has no accounts, no sign-in and no cloud sync. Watch history stays in this browser. When a saved item needs a title or thumbnail, the app sends only its provider, media ID and content type to the configured proxy, which requests public metadata from that provider. It does not send the full URL or history list.
 
 ### What you can do
 - **Watch history:** every opened link is recorded, newest first (capped at 50). Turn recording off in Settings.
@@ -114,7 +120,6 @@ Positions are saved at most every 5 seconds while playing, and again when the pl
 - Export files contain personal data in plain JSON. Store them carefully.
 
 ## Known limitations (Phase 4)
-- Titles are still the provider label (for example "YouTube video"), since no metadata API is connected yet.
 - Playlists and queues are per device. They do not sync between browsers, which is by design.
 - Browser storage size limits apply. Settings shows a warning when storage is full.
 
@@ -168,7 +173,6 @@ Shortcuts are ignored while typing in a text field, when a modifier key is held,
 - `src/player/types.ts`: `PLAYBACK_RATES`, capability fields `speed` and `seek`, and the `normaliseRate` helper.
 
 ## Known limitations
-- Titles are still the provider label, since no metadata API is connected.
 - Twitch and Dailymotion have no speed, seek, resume or buffering controls in this version. Their position and rate APIs were not verified against current documentation.
 - Vimeo buffering uses the `bufferstart` and `bufferend` events. Confirm those against the current Vimeo Player SDK event list before release.
 - Playlists and queues are per device. They do not sync, by design.
@@ -179,16 +183,17 @@ Search uses each platform's official API through a small server-side proxy. Prov
 
 ### Architecture
 ```
-Browser (Vite app) ──GET /api/search|featured──▶ Search proxy (server/discoveryProxy.mjs) ──▶ YouTube / Twitch / Vimeo / Dailymotion APIs
+Browser (Vite app) ──GET /api/search|featured|metadata──▶ Search proxy (server/discoveryProxy.mjs) ──▶ YouTube / Twitch / Vimeo / Dailymotion APIs
         ▲                                             │ holds keys, validates, caches, rate limits
         └──────────── normalised, re-validated results ┘
 ```
-- The app knows only `VITE_SEARCH_PROXY_URL`, a public address. If it is unset, search shows a setup message and the rest of the app works as before.
+- The app knows only `VITE_SEARCH_PROXY_URL`, a public address. If it is unset, search is disabled and metadata titles cannot be resolved; the rest of the app still works with fallback titles.
+- Metadata requests contain the provider, validated media ID and content type only. The proxy constructs provider URLs itself, returns a bounded title and an HTTPS thumbnail, and caches the result.
 - Each result is re-validated in the browser. Its URL must pass the same URL parser used for pasted links, the provider must match, and thumbnails must be https.
 
 ### Running locally
 ```bash
-# Terminal 1: the proxy (needs credentials for the providers you want)
+# Terminal 1: the proxy (Twitch metadata needs credentials; YouTube, Vimeo and Dailymotion use public metadata endpoints)
 ALLOWED_ORIGIN=http://localhost:5173 YOUTUBE_API_KEY=... node server/discoveryProxy.mjs
 
 # Terminal 2: the app
@@ -210,7 +215,7 @@ Providers without credentials return a clear "not configured" response for their
 ### What the proxy protects
 - Only GET requests are accepted. Requests from any origin other than `ALLOWED_ORIGIN` are refused, and it is never set to `*`.
 - Queries are limited to 100 characters with no control characters. Limits are 1–20 results. Unknown providers and parameters are rejected.
-- Result URLs are built only from IDs that match each provider's format. Thumbnails must be https.
+- Result URLs and metadata requests are built only from IDs that match each provider's format. Thumbnails must be https.
 - Each client address gets 30 requests per minute. Responses are cached for 5 minutes, which reduces quota use.
 - Upstream error bodies and keys are never returned. Quota and auth failures are reported as temporarily unavailable.
 
@@ -281,7 +286,7 @@ Phase 8: security, performance and optimisation (input and URL validation review
 - Runtime dependencies are `react`, `react-dom`, `react-router-dom`, `zustand` and `lucide-react`. Dev-only tooling is Vite, Vitest, jsdom and type definitions.
 
 ### Input and data validation
-- **Pasted links and search results** pass through the URL parser. Only supported hosts and ID formats are accepted.
+- **Pasted links and search results** are validated before use. Provider links must match supported hosts and ID formats; direct media links are limited to HTTPS MP4/MP3 file paths.
 - **Search results** are re-validated in the browser: the provider must match, the URL must parse, and thumbnails must be https.
 - **Stored data and imports** are re-validated on every load and every import. Unknown fields are dropped, text is length-capped, and control characters are stripped from search terms.
 - **Import files** are capped at 2 MB before parsing, and a tampered file is rejected without changing current data.
@@ -296,7 +301,7 @@ Phase 8: security, performance and optimisation (input and URL validation review
 A `Content-Security-Policy` meta tag is injected into `dist/index.html` only:
 - **Scripts** may load from self and the four provider script hosts only.
 - **Frames** may load from the provider player hosts only.
-- **Requests from the page** may go to self and the proxy's origin only.
+- **Requests from the page** may go to self, the proxy's origin, and HTTPS destinations for user-pasted direct media files.
 - **Objects are blocked**, and **base URI and form targets** are restricted to self.
 - **Styles** allow inline styles (React uses them) and Google Fonts.
 

@@ -1,4 +1,5 @@
 import { parseMediaUrl } from '../lib/parseMediaUrl'
+import { sanitizeThumbnail } from '../discovery/validate'
 import type { SavedMedia } from '../types/media'
 import { DEFAULT_PREFERENCES, LIMITS, type PlaybackProgress, type Playlist, type Preferences } from './types'
 
@@ -25,7 +26,13 @@ export function sanitizeMedia(raw: unknown): SavedMedia | null {
   if (!parsed) return null
   const fallbackTitle = `${parsed.providerLabel} ${parsed.kind === 'live' ? 'stream' : 'video'}`
   const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 200) : fallbackTitle
-  return { ...parsed, title, savedAt: finiteNumber(raw.savedAt, Date.now()) }
+  const thumbnailUrl = sanitizeThumbnail(raw.thumbnailUrl)
+  return {
+    ...parsed,
+    title,
+    savedAt: finiteNumber(raw.savedAt, Date.now()),
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+  }
 }
 
 /** Sanitises a list of media, dropping invalid and duplicate entries. Reports how many were dropped. */

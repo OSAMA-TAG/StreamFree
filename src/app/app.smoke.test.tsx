@@ -1,11 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react-dom/test-utils'
 import { MemoryRouter } from 'react-router-dom'
 import App from './App'
 import { usePersonalStore } from '../personal/usePersonalStore'
 import { useAppStore } from '../store/useAppStore'
+import { parseMediaUrl } from '../lib/parseMediaUrl'
+import { fetchMediaMetadata } from '../discovery/metadata'
 
+vi.mock('../discovery/metadata', () => ({ fetchMediaMetadata: vi.fn() }))
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 // jsdom does not implement scrolling; the app scrolls to top on navigation.
 window.scrollTo = () => {}
@@ -37,6 +40,7 @@ async function settle() {
 describe('app routes (smoke)', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    vi.mocked(fetchMediaMetadata).mockReset()
     usePersonalStore.getState().clearEverything()
     useAppStore.getState().clearHistory()
     useAppStore.getState().clearFavorites()
@@ -68,6 +72,27 @@ describe('app routes (smoke)', () => {
     const text = await renderAt('/watch?url=' + encodeURIComponent('https://vimeo.com/123456789'))
     expect(text).toContain('Vimeo video')
     expect(text).toContain('Add to queue')
+    expect(text).not.toContain('Download MP4')
+  })
+
+  it('shows original-only download controls for direct files, but no conversion or quality selector', async () => {
+    const text = await renderAt('/watch?url=' + encodeURIComponent('https://cdn.example/video.mp4'))
+    expect(text).toContain('Video file')
+    expect(text).toContain('Download MP4')
+    expect(text).toContain('original quality')
+    expect(container.querySelector('select')).toBeNull()
+    const downloadButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Download MP4'))
+    expect(downloadButton?.disabled).toBe(true)
+    const permission = container.querySelector<HTMLInputElement>('.direct-download-permission input')
+    act(() => permission!.click())
+    expect(downloadButton?.disabled).toBe(false)
+  })
+
+  it('does not show download controls for live provider streams', async () => {
+    const text = await renderAt('/watch?url=' + encodeURIComponent('https://www.twitch.tv/shroud'))
+    expect(text).toContain('Twitch stream')
+    expect(text).not.toContain('Download MP4')
+    expect(text).not.toContain('Download MP3')
   })
 
   it('renders settings and toggles a preference through the real switch', async () => {
@@ -113,6 +138,36 @@ describe('app routes (smoke)', () => {
     const text = await renderAt('/')
     expect(text).toContain('Playlists')
     expect(text).toContain('1 saved')
+  })
+
+  it('shows the saved title, provider, date, and YouTube thumbnail in recent activity', async () => {
+    const media = parseMediaUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')!
+    useAppStore.getState().addToHistory({ ...media, title: 'Saved video title', savedAt: new Date(2026, 10, 28).getTime() })
+    await renderAt('/')
+
+    const row = container.querySelector('.media-row')
+    expect(row?.querySelector('strong')?.textContent).toBe('Saved video title')
+    expect(row?.querySelector('.media-info span')?.textContent).toContain('YouTube')
+    expect(row?.querySelector('.media-info span')?.textContent).toContain('11/28/2026')
+    expect(row?.querySelector('img')?.getAttribute('src')).toBe('https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg')
+  })
+
+  it('replaces the fallback title with the resolved video name in recent activity', async () => {
+    const media = parseMediaUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')!
+    useAppStore.getState().addToHistory({ ...media, title: 'YouTube video', savedAt: Date.now() })
+    vi.mocked(fetchMediaMetadata).mockResolvedValue({
+      ok: true,
+      metadata: {
+        title: 'Actual video name',
+        thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      },
+    })
+
+    await renderAt('/')
+    await act(async () => { await Promise.resolve() })
+
+    expect(container.querySelector('.media-info strong')?.textContent).toBe('Actual video name')
+    expect(useAppStore.getState().history[0].title).toBe('Actual video name')
   })
 
   it('announces a queue action with a toast', async () => {

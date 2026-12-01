@@ -58,7 +58,7 @@ export function HomePage() {
 
       <section className="content-section">
         <div className="section-heading"><div><div className="section-kicker">YOUR ACTIVITY</div><h2>Recently opened</h2></div><Link to="/history" className="text-link">View history <ArrowRight size={15} /></Link></div>
-        {history.length ? <div className="media-list">{history.slice(0, 4).map((item) => <MediaRow key={item.canonicalUrl} item={item} />)}</div> :
+        {history.length ? <div className="media-list">{history.slice(0, 4).map((item) => <MediaRow key={item.canonicalUrl} item={item} resolveMetadata />)}</div> :
           <div className="empty-state compact-empty"><div className="empty-icon"><Clock3 size={21} /></div><strong>Your watch history starts here</strong><p>Paste a supported link above and it will show up here.</p></div>}
       </section>
       <div className="home-footnote"><span>BUILT FOR YOUR WATCHLIST</span><span><ArrowUpRight size={13} /> Provider availability and playback rules still apply.</span></div>

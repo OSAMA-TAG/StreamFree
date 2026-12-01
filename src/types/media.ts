@@ -15,6 +15,7 @@ export interface ParsedMedia {
 export interface SavedMedia extends ParsedMedia {
   savedAt: number
   title: string
+  thumbnailUrl?: string
 }
 
 export interface ProviderAdapter {

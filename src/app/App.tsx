@@ -76,7 +76,7 @@ export default function App() {
             </Routes>
             </Suspense>
           </div>
-          <footer className="app-footer"><span>© {new Date().getFullYear()} STREAMFREE</span><span>Made for a more focused watch.</span><span>PHASE 07 · PREMIUM EXPERIENCE</span></footer>
+          <footer className="app-footer"><span>© {new Date().getFullYear()} STREAMFREE</span><span>Made for a more focused watch.</span><a href="https://mhammadosama.github.io/portfolio/" target="_blank" rel="noopener noreferrer">Created By Muhammad Osama</a></footer>
         </main>
       </div>
       <Toaster />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMediaUrl } from './parseMediaUrl'
+import { parseDirectMediaUrl } from './parseDirectMediaUrl'
 
 describe('parseMediaUrl', () => {
   it.each([
@@ -19,6 +20,33 @@ describe('parseMediaUrl', () => {
     const result = parseMediaUrl(input)
     expect(result).not.toBeNull()
     expect(result).toMatchObject({ provider, kind, mediaId })
+  })
+
+  describe('parseDirectMediaUrl', () => {
+    it('recognizes direct HTTPS MP4 and MP3 files and preserves query parameters', () => {
+      expect(parseDirectMediaUrl('https://cdn.example/video-file.mp4?token=abc')).toMatchObject({
+        extension: 'mp4',
+        kind: 'video',
+        fileName: 'video-file',
+        url: 'https://cdn.example/video-file.mp4?token=abc',
+      })
+      expect(parseDirectMediaUrl('https://cdn.example/audio.mp3')).toMatchObject({
+        extension: 'mp3',
+        kind: 'audio',
+      })
+    })
+
+    it.each([
+      'http://cdn.example/video.mp4',
+      'https://cdn.example/stream.m3u8',
+      'https://cdn.example/watch?v=video.mp4',
+      'https://www.youtube.com/archive.mp4',
+      'https://cdn.googlevideo.com/video.mp4',
+      'https://user:pass@cdn.example/video.mp4',
+      'https://cdn.example:8443/video.mp4',
+    ])('rejects links that are not direct HTTPS MP4/MP3 files: %s', (input) => {
+      expect(parseDirectMediaUrl(input)).toBeNull()
+    })
   })
 
   it.each([

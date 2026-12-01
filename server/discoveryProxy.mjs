@@ -2,7 +2,7 @@
  * StreamFree search proxy.
  *
  * Provider credentials live only here, never in the browser. The proxy:
- *  - accepts GET /api/search and GET /api/featured only,
+ *  - accepts GET /api/search, /api/featured and /api/metadata only,
  *  - allows a single configured origin (never "*"),
  *  - validates every parameter and rejects anything unexpected,
  *  - rate limits each client address,
@@ -34,6 +34,8 @@ const RATE_TABLE_MAX = 10_000
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
 const TWITCH_LOGIN = /^[A-Za-z0-9_]{1,25}$/
+const TWITCH_CLIP_ID = /^[A-Za-z0-9_-]{2,100}$/
+const TWITCH_VIDEO_ID = /^\d{1,20}$/
 const VIMEO_ID = /^\d{5,15}$/
 const DAILYMOTION_ID = /^x[A-Za-z0-9]{5,}$/
 
@@ -50,10 +52,27 @@ export function parseRequest(url) {
   let mode
   if (url.pathname === '/api/search') mode = 'search'
   else if (url.pathname === '/api/featured') mode = 'featured'
+  else if (url.pathname === '/api/metadata') mode = 'metadata'
   else return { ok: false, status: 404, message: 'Not found.' }
 
   const provider = url.searchParams.get('provider') ?? ''
   if (!PROVIDERS.includes(provider)) return { ok: false, status: 400, message: 'Unknown provider.' }
+
+  if (mode === 'metadata') {
+    const id = url.searchParams.get('id') ?? ''
+    const kind = url.searchParams.get('kind') ?? ''
+    const validKind = ['youtube', 'vimeo', 'dailymotion'].includes(provider)
+      ? ['video', 'live', 'short', 'clip', 'unknown'].includes(kind)
+      : ['live', 'video', 'clip'].includes(kind)
+    const validId = provider === 'youtube' ? YOUTUBE_ID.test(id)
+      : provider === 'vimeo' ? VIMEO_ID.test(id)
+        : provider === 'dailymotion' ? DAILYMOTION_ID.test(id)
+          : kind === 'live' ? TWITCH_LOGIN.test(id)
+            : kind === 'video' ? TWITCH_VIDEO_ID.test(id)
+              : TWITCH_CLIP_ID.test(id)
+    if (!validKind || !validId) return { ok: false, status: 400, message: 'Invalid media reference.' }
+    return { ok: true, mode, provider, id, kind, q: '', limit: 1 }
+  }
 
   if (mode === 'featured' && !FEATURED_PROVIDERS.includes(provider)) {
     return { ok: false, status: 400, message: 'Trending is not available for this provider.' }
@@ -248,6 +267,41 @@ export function createDiscoveryHandler(options = {}) {
     }
   }
 
+  async function fetchMetadata(req) {
+    let body
+    if (req.provider === 'youtube') {
+      const url = new URL('https://www.youtube.com/oembed')
+      url.searchParams.set('url', `https://www.youtube.com/watch?v=${req.id}`)
+      url.searchParams.set('format', 'json')
+      body = await upstreamFetch(url.toString())
+    } else if (req.provider === 'vimeo') {
+      const url = new URL('https://vimeo.com/api/oembed.json')
+      url.searchParams.set('url', `https://vimeo.com/${req.id}`)
+      body = await upstreamFetch(url.toString())
+    } else if (req.provider === 'dailymotion') {
+      const url = new URL('https://www.dailymotion.com/services/oembed')
+      url.searchParams.set('url', `https://www.dailymotion.com/video/${req.id}`)
+      url.searchParams.set('format', 'json')
+      body = await upstreamFetch(url.toString())
+    } else {
+      const token = await getTwitchToken()
+      const headers = { 'Client-Id': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}` }
+      const path = req.kind === 'live'
+        ? `streams?${new URLSearchParams({ user_login: req.id })}`
+        : req.kind === 'video'
+          ? `videos?${new URLSearchParams({ id: req.id })}`
+          : `clips?${new URLSearchParams({ id: req.id })}`
+      body = await upstreamFetch(`https://api.twitch.tv/helix/${path}`, { headers })
+      const item = Array.isArray(body?.data) ? body.data[0] : null
+      return {
+        title: item?.title,
+        thumbnailUrl: item?.thumbnail_url?.replace('{width}', '640').replace('{height}', '360'),
+      }
+    }
+
+    return { title: body?.title, thumbnailUrl: body?.thumbnail_url }
+  }
+
   function pruneRateTable(cutoff) {
     for (const [address, times] of hitLog) {
       if (!times.some((time) => time > cutoff)) hitLog.delete(address)
@@ -317,11 +371,21 @@ export function createDiscoveryHandler(options = {}) {
     const parsed = parseRequest(new URL(req.url ?? '/', 'http://localhost'))
     if (!parsed.ok) return send(res, parsed.status, { error: parsed.message }, cors)
 
-    const key = `${parsed.mode}|${parsed.provider}|${parsed.q.toLowerCase()}|${parsed.limit}`
+    const key = parsed.mode === 'metadata'
+      ? `metadata|${parsed.provider}|${parsed.kind}|${parsed.id}`
+      : `${parsed.mode}|${parsed.provider}|${parsed.q.toLowerCase()}|${parsed.limit}`
     const cached = cacheGet(key)
     if (cached) return send(res, 200, cached, { ...cors, 'Cache-Control': 'private, max-age=60' })
 
     try {
+      if (parsed.mode === 'metadata') {
+        const upstream = await fetchMetadata(parsed)
+        const title = clean(upstream.title, 200)
+        if (!title) return send(res, 404, { error: 'Title metadata is not available for this stream.' }, cors)
+        const metadata = { title, thumbnailUrl: httpsOrNull(upstream.thumbnailUrl) }
+        cacheSet(key, metadata)
+        return send(res, 200, metadata, { ...cors, 'Cache-Control': 'private, max-age=60' })
+      }
       const body = { results: await fetchResults(parsed) }
       cacheSet(key, body)
       return send(res, 200, body, { ...cors, 'Cache-Control': 'private, max-age=60' })
