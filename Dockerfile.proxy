@@ -1,0 +1,11 @@
+# Container image for the search proxy, for hosts that run containers instead of Render's Node runtime.
+# The proxy has no runtime dependencies, so only the server folder is copied.
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY server ./server
+RUN addgroup -S app && adduser -S app -G app
+USER app
+# Platforms set PORT; the proxy reads it. Credentials are supplied at runtime, never baked into the image.
+EXPOSE 8787
+CMD ["node", "server/discoveryProxy.mjs"]

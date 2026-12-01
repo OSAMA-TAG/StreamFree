@@ -1,0 +1,67 @@
+# Render Blueprint for StreamFree.
+# Two services: the static web app, and the search proxy that holds provider credentials.
+# Deploy the proxy first, then set its public URL on the web service (VITE_SEARCH_PROXY_URL) and the web
+# service's public URL on the proxy (ALLOWED_ORIGIN). Variables marked sync: false are entered in the dashboard
+# and are never stored in this file.
+services:
+  - type: web
+    name: streamfree-web
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Build-time values: changing them requires a new build.
+      - key: VITE_SEARCH_PROXY_URL
+        sync: false
+      - key: VITE_ERROR_REPORT_URL
+        sync: false
+      - key: VITE_APP_RELEASE
+        value: "1.0.0"
+    # Single-page app: unknown paths serve index.html so /watch, /search, etc. load directly.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: "fullscreen=*, camera=(), microphone=(), geolocation=(), payment=()"
+      - path: /*
+        name: Strict-Transport-Security
+        value: "max-age=31536000"
+      - path: /assets/*
+        name: Cache-Control
+        value: "public, max-age=31536000, immutable"
+
+  - type: web
+    name: streamfree-search-proxy
+    runtime: node
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/discoveryProxy.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: ALLOWED_ORIGIN
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: YOUTUBE_REGION
+        value: "US"
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false
+      - key: VIMEO_ACCESS_TOKEN
+        sync: false
