@@ -43,9 +43,11 @@ function contentSecurityPolicyPlugin(proxyUrl: string | undefined): Plugin {
   }
 }
 
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   return {
+    base: '/StreamFree/',
     plugins: [react(), contentSecurityPolicyPlugin(env.VITE_SEARCH_PROXY_URL)],
     server: { host: '0.0.0.0', port: 5173 },
   }
